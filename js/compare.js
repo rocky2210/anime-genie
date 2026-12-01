@@ -1,9 +1,15 @@
 import { fetchMediaList, searchUsers } from "./anilist.js";
 import { entryStatusLabel, STATUS_OPTIONS } from "./filters.js";
+import { createUserCache, mountRecentUsers } from "./user-cache.js";
 
-const CACHE_KEY = "anime-genie:compare-lists:v1";
-const CACHE_TTL = 60 * 60 * 1000;
-const CACHE_LIMIT = 8;
+const compareCache = createUserCache("compare");
+
+try {
+  // The old entries contained list IDs but no profiles for the saved-user picker.
+  localStorage.removeItem("anime-genie:compare-lists:v1");
+} catch {
+  // The comparison cache can still run with restricted browser storage.
+}
 const PAGE_SIZE = 50;
 const STATUSES = [...STATUS_OPTIONS.map(({ value }) => value), "REPEATING"];
 
@@ -12,25 +18,7 @@ const esc = (value) =>
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[ch]));
 
-function readCache() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}");
-    return new Map(Object.entries(saved).filter(([, item]) =>
-      item?.expires > Date.now() && Array.isArray(item.entries) &&
-      item.entries.every((entry) => typeof entry?.cover === "string")
-    ));
-  } catch {
-    return new Map();
-  }
-}
-
-const listCache = readCache();
-
-async function getList(user, type, onProgress) {
-  const key = user.id + ":" + type;
-  const cached = listCache.get(key);
-  if (cached?.expires > Date.now()) return cached.entries;
-
+async function fetchComparisonList(user, type, onProgress) {
   const source = await fetchMediaList(user.id, type, onProgress);
   const entries = new Map();
   for (const { media, status, progress } of source) {
@@ -45,22 +33,7 @@ async function getList(user, type, onProgress) {
     });
   }
 
-  const result = [...entries.values()];
-  const now = Date.now();
-  listCache.set(key, { expires: now + CACHE_TTL, entries: result });
-  const newest = [...listCache]
-    .filter(([, item]) => item.expires > now)
-    .sort(([, a], [, b]) => b.expires - a.expires)
-    .slice(0, CACHE_LIMIT);
-
-  listCache.clear();
-  for (const [cacheKey, item] of newest) listCache.set(cacheKey, item);
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(listCache)));
-  } catch {
-    // Keep the same lists in memory if browser storage is unavailable or full.
-  }
-  return result;
+  return [...entries.values()];
 }
 
 function buildRows(left, right) {
@@ -271,6 +244,7 @@ function initializeCompare(panel) {
   const message = panel.querySelector("#compare-message");
   const results = panel.querySelector("#compare-results");
   const profiles = [null, null];
+  const clearSlots = [];
   let busy = false;
 
   function updateSetup() {
@@ -296,6 +270,28 @@ function initializeCompare(panel) {
       updateSetup();
     }
 
+    function chooseUser(user) {
+      request++;
+      profiles[slot] = user;
+      input.value = user.name;
+      matches.innerHTML = profileCard(user, null, true);
+      status.textContent = "";
+      input.focus();
+      updateSetup();
+    }
+
+    clearSlots.push((user) => {
+      if (profiles[slot]?.id !== user.id) return;
+      request++;
+      input.value = "";
+      status.textContent = "";
+      resetSelection();
+    });
+    mountRecentUsers(form.querySelector("[data-compare-recent]"), compareCache, {
+      onOpen: (user) => { if (!busy) chooseUser(user); },
+      onRemove: (user) => clearSlots.forEach((clear) => clear(user)),
+    });
+
     input.addEventListener("input", () => {
       request++;
       resetSelection();
@@ -312,7 +308,8 @@ function initializeCompare(panel) {
       status.textContent = "Searching AniList…";
 
       try {
-        const found = await searchUsers(term);
+        const cached = await compareCache.findByName(term);
+        const found = cached ? [cached] : await searchUsers(term);
         if (currentRequest !== request) return;
         users = found;
         matches.innerHTML = users.map((user, index) => profileCard(user, index)).join("");
@@ -325,13 +322,7 @@ function initializeCompare(panel) {
     matches.addEventListener("click", (event) => {
       const button = event.target.closest("[data-compare-pick]");
       const user = button && users[Number(button.dataset.comparePick)];
-      if (!user || busy) return;
-      profiles[slot] = user;
-      input.value = user.name;
-      matches.innerHTML = profileCard(user, null, true);
-      status.textContent = "";
-      input.focus();
-      updateSetup();
+      if (user && !busy) chooseUser(user);
     });
   }
 
@@ -351,9 +342,9 @@ function initializeCompare(panel) {
       const lists = [];
       for (const user of profiles) {
         message.textContent = "Loading " + user.name + "'s list…";
-        const entries = await getList(user, type, (_chunk, _more, count) => {
+        const entries = await compareCache.load(user, type, () => fetchComparisonList(user, type, (_chunk, _more, count) => {
           message.textContent = "Loading " + user.name + "'s list… " + count.toLocaleString() + " entries";
-        });
+        }));
         lists.push(entries);
       }
 

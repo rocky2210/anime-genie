@@ -77,7 +77,6 @@ const sleep = (ms) =>
 const responseCache = new Map();
 const inflight = new Map();
 
-const CACHE_TTL = 60 * 60 * 1000;
 const USER_CACHE_TTL = 5 * 60 * 1000;
 
 // Keep one request per identical query/variables pair.
@@ -240,16 +239,7 @@ export async function searchUsers(search) {
 // Fetch the complete list, combining all chunks and all status lists.
 // Calls for the same user's list share one in-progress operation.
 export async function fetchMediaList(userId, type, onProgress) {
-  const cacheKey = `media:${userId}:${type}`;
-
-  const cached = responseCache.get(cacheKey);
-  if (cached && cached.expires > Date.now()) {
-    onProgress?.(1, false, cached.value.length);
-    return cached.value;
-  }
-
-  // Deduplicate the entire list download, not just individual requests.
-  const flightKey = `complete:${cacheKey}`;
+  const flightKey = `complete:media:${userId}:${type}`;
 
   if (inflight.has(flightKey)) {
     return inflight.get(flightKey);
@@ -298,12 +288,6 @@ export async function fetchMediaList(userId, type, onProgress) {
         await sleep(1500);
       }
     }
-
-    // Cache only after every chunk has been retrieved successfully.
-    responseCache.set(cacheKey, {
-      value: entries,
-      expires: Date.now() + CACHE_TTL,
-    });
 
     return entries;
   })();

@@ -1082,14 +1082,7 @@ export const Providers = {
 				300000
 			),
 
-		fetchMediaList: (user, type, onProgress) =>
-			cached(
-				`mal:list:${user.id}:${type}`,
-
-				() => malList(user, type, onProgress),
-
-				3600000
-			),
+		fetchMediaList: malList,
 	},
 
 	/* -------------------------------------------------------
@@ -1110,13 +1103,6 @@ export const Providers = {
 				300000
 			),
 
-		fetchMediaList: (user, type, onProgress) =>
-			cached(
-				`kitsu:list:${user.id}:${type}`,
-
-				() => kitsuList(user, type, onProgress),
-
-				3600000
-			),
+		fetchMediaList: kitsuList,
 	},
 };

@@ -1,5 +1,6 @@
 import { AniListError } from "./anilist.js";
 import { Providers } from "./providers.js";
+import { createUserCache, mountRecentUsers } from "./user-cache.js";
 import {
 	initSurpriseUI,
 	generateSurprisePick,
@@ -54,9 +55,19 @@ let state = {
 	filtersOpen: false,
 
 	timers: [],
-
-	cache: new Map(),
 };
+
+const pickerCaches = new Map();
+let unmountPickerRecent;
+let listRequest = 0;
+let searchRequest = 0;
+
+function pickerCache(provider) {
+	if (!pickerCaches.has(provider)) {
+		pickerCaches.set(provider, createUserCache("picker:" + provider));
+	}
+	return pickerCaches.get(provider);
+}
 
 /* =========================================================
    PROVIDER
@@ -617,6 +628,8 @@ async function search() {
   ========================= */
 
 	state.searching = true;
+	const request = ++searchRequest;
+	const providerId = state.provider;
 
 	const searchButton = $("#search-btn");
 
@@ -653,14 +666,15 @@ async function search() {
   ========================= */
 
 	try {
-		const provider = Providers[state.provider];
+		const provider = Providers[providerId];
 
 		if (!provider) {
 			throw new Error("Invalid data provider selected.");
 		}
 
-		const users = await provider.searchUsers(term);
-
+		const savedUser = await pickerCache(providerId).findByName(term);
+		const users = savedUser ? [savedUser] : await provider.searchUsers(term);
+		if (request !== searchRequest) return;
 		state.searchResults = users ?? [];
 
 		if (!state.searchResults.length) {
@@ -687,6 +701,7 @@ async function search() {
 
 		refreshIcons();
 	} catch (error) {
+		if (request !== searchRequest) return;
 		console.error(error);
 
 		state.searchResults = [];
@@ -738,9 +753,12 @@ async function selectUser(userId) {
 		(user) => String(user.id) === String(userId)
 	);
 
-	if (!u) return;
+	if (u) await openPickerUser(u);
+}
 
-	state.user = u;
+async function openPickerUser(user) {
+	searchRequest++;
+	state.user = user;
 
 	state.result = null;
 	state.allEntries = [];
@@ -754,7 +772,7 @@ async function selectUser(userId) {
 	const userResults = $("#user-results");
 
 	if (userResults) {
-		userResults.innerHTML = userCard(u, true);
+		userResults.innerHTML = userCard(user, true);
 	}
 
 	refreshIcons();
@@ -767,7 +785,13 @@ async function selectUser(userId) {
 ========================================================= */
 
 async function loadLists() {
-	if (!state.user) return;
+	const { user, provider } = state;
+	if (!user) return;
+
+	const request = ++listRequest;
+	state.timers.forEach(clearTimeout);
+	state.timers = [];
+	state.spinning = false;
 
 	state.loading = true;
 	state.allEntries = [];
@@ -801,50 +825,30 @@ async function loadLists() {
 		state.filters.media === "BOTH" ? ["ANIME", "MANGA"] : [state.filters.media];
 
 	try {
-		const lists = await Promise.all(
-			types.map(async (type) => {
-				/*
-          IMPORTANT:
-
-          The provider receives the USER OBJECT.
-
-          providers.js handles:
-          AniList -> user.id
-          MAL     -> user object
-          Kitsu   -> user object
-        */
-
-				const key = `${state.provider}:${state.user.id}:${type}`;
-
-				if (state.cache.has(key)) {
-					return state.cache.get(key);
-				}
-
-				const data = await Providers[state.provider].fetchMediaList(
-					state.user,
-					type,
-					(page, more, count) => {
-						if (poolMessage) {
-							poolMessage.textContent = `Loading ${type.toLowerCase()}… ${count} entries`;
-						}
+		const cache = pickerCache(provider);
+		const lists = await Promise.all(types.map((type) =>
+			cache.load(user, type, () => Providers[provider].fetchMediaList(
+				user,
+				type,
+				(_page, _more, count) => {
+					if (poolMessage && request === listRequest && state.mode === "user") {
+						poolMessage.textContent = "Loading " + type.toLowerCase() + "… " + count + " entries";
 					}
-				);
+				}
+			))
+		));
 
-				state.cache.set(key, data);
-
-				return data;
-			})
-		);
-
+		if (request !== listRequest) return;
 		state.allEntries = lists.flat();
 
 		renderPoolState();
 		refreshIcons();
 
-		if (resultArea) {
+		if (resultArea && state.mode === "user") {
 			resultArea.innerHTML = "";
 		}
 	} catch (error) {
+		if (request !== listRequest || state.mode !== "user") return;
 		console.error(error);
 
 		if (resultArea) {
@@ -869,13 +873,15 @@ async function loadLists() {
 			} is temporarily unavailable. Please try again.`;
 		}
 	} finally {
-		state.loading = false;
+		if (request === listRequest && state.mode === "user") {
+			state.loading = false;
 
-		if (generateText) {
-			generateText.textContent = "Generate Random";
+			if (generateText) {
+				generateText.textContent = "Generate Random";
+			}
+
+			renderPoolState();
 		}
-
-		renderPoolState();
 	}
 }
 
@@ -1781,6 +1787,47 @@ function setMode(mode) {
    PROVIDER CHANGE
 ========================================================= */
 
+function resetPickerUser() {
+	listRequest++;
+	searchRequest++;
+	state.user = null;
+	state.searchResults = [];
+	state.allEntries = [];
+	state.result = null;
+	state.loading = false;
+	state.spinning = false;
+	state.timers.forEach(clearTimeout);
+	state.timers = [];
+
+	for (const selector of ["#user-results", "#result-area", "#search-message"]) {
+		const target = $(selector);
+		if (target) target.innerHTML = "";
+	}
+	const generateText = $("#generate-text");
+	if (generateText) generateText.textContent = "Generate Random";
+}
+
+function mountPickerRecent() {
+	unmountPickerRecent?.();
+	unmountPickerRecent = mountRecentUsers($("#picker-recent-users"), pickerCache(state.provider), {
+		onOpen: (user) => {
+			const input = $("#username-input");
+			if (input) input.value = user.name;
+			state.term = user.name;
+			state.searchResults = [user];
+			const message = $("#search-message");
+			if (message) message.innerHTML = "";
+			void openPickerUser(user);
+		},
+		onRemove: (user) => {
+			state.searchResults = state.searchResults.filter((entry) => String(entry.id) !== String(user.id));
+			if (!state.user || String(state.user.id) !== String(user.id)) return;
+			resetPickerUser();
+			renderPoolState();
+		},
+	});
+}
+
 function setupProviderListener() {
 	const providerSelect = $("#provider-select");
 
@@ -1799,24 +1846,8 @@ function setupProviderListener() {
 			providerSelect.value = "anilist";
 		}
 
-		state.user = null;
-		state.searchResults = [];
-		state.allEntries = [];
-		state.result = null;
-		state.loading = false;
-		state.spinning = false;
-
-		const userResults = $("#user-results");
-
-		const resultArea = $("#result-area");
-
-		if (userResults) {
-			userResults.innerHTML = "";
-		}
-
-		if (resultArea) {
-			resultArea.innerHTML = "";
-		}
+		resetPickerUser();
+		mountPickerRecent();
 
 		updateProviderNote();
 		renderFilters();
@@ -1863,6 +1894,7 @@ function initializeApp() {
 	setupProviderListener();
 
 	setupSearchListener();
+	mountPickerRecent();
 
 	initSurpriseUI({
 		onChange: () => {

@@ -1,4 +1,5 @@
 import { gql } from "./anilist.js";
+import { createUserCache, mountRecentUsers } from "./user-cache.js";
 
 const USER_QUERY = `
   query CatchUpUser($name: String!) {
@@ -88,7 +89,7 @@ const formatMatches = (media, filter) => {
 };
 
 let requestInProgress = false;
-const resultCache = new Map();
+const catchupCache = createUserCache("catchup");
 let currentReport = null;
 let activeSection = "ready";
 let activeFormat = "ALL";
@@ -339,7 +340,9 @@ async function runCatchUp(username, forceRefresh = false) {
   const button = $("#catchup-submit");
   const label = button?.querySelector("span");
   const results = $("#catchup-results");
+  const recent = $("#catchup-recent-users");
 
+  if (recent) recent.inert = true;
   if (button) button.disabled = true;
   if (label) label.textContent = "Checking AniList…";
   if (results) results.innerHTML = "";
@@ -349,24 +352,19 @@ async function runCatchUp(username, forceRefresh = false) {
   setMessage("Looking up the AniList profile…");
 
   try {
-    const userResult = await gql(USER_QUERY, { name: username });
-    const user = userResult?.User;
+    const savedUser = await catchupCache.findByName(username);
+    const user = savedUser ?? (await gql(USER_QUERY, { name: username }))?.User;
 
     if (!user) {
       throw new Error("AniList user not found. Check the username and try again.");
     }
 
-    let entries = !forceRefresh ? resultCache.get(user.id) : null;
-
-    if (!entries) {
+    const entries = await catchupCache.load(user, "ANIME", () => {
       setMessage(`Found @${user.name}. Reading the anime list…`);
-
-      entries = await fetchUserEntries(user.id, (count) =>
+      return fetchUserEntries(user.id, (count) =>
         setMessage(`Found @${user.name}. Loaded ${count} anime entries…`)
       );
-
-      resultCache.set(user.id, entries);
-    }
+    }, forceRefresh);
 
     const { available, upcoming } = findRecommendations(entries);
     const total = available.length + upcoming.length;
@@ -397,6 +395,7 @@ async function runCatchUp(username, forceRefresh = false) {
     );
   } finally {
     requestInProgress = false;
+    if (recent) recent.inert = false;
 
     if (button) button.disabled = false;
     if (label) label.textContent = "Find Seasons";
@@ -476,6 +475,21 @@ $("#catchup-form")?.addEventListener("submit", (event) => {
   }
 
   runCatchUp(username);
+});
+
+mountRecentUsers($("#catchup-recent-users"), catchupCache, {
+  onOpen: (user) => {
+    const input = $("#catchup-username");
+    if (input) input.value = user.name;
+    void runCatchUp(user.name);
+  },
+  onRemove: (user) => {
+    if (currentReport?.user.id !== user.id) return;
+    currentReport = null;
+    const results = $("#catchup-results");
+    if (results) results.innerHTML = "";
+    setMessage();
+  },
 });
 
 setView("picker");
