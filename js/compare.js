@@ -106,12 +106,16 @@ function profileCard(user, index, selected = false) {
       <span class="compare-profile-stats">Anime: ${anime.toLocaleString()} · Manga: ${manga.toLocaleString()}</span>
     </span>`;
   return `
-    <div class="compare-profile-card${selected ? " compare-profile-selected" : ""}">
+    <div class="compare-profile-card rounded-2xl border p-3 transition ${
+      selected
+        ? "border-emerald-400/60 bg-emerald-400/10 shadow-glow"
+        : "border-white/10 bg-white/[.025] hover:border-emerald-400/40 hover:bg-white/[.05]"
+    }">
       ${selected
         ? `<div class="compare-profile-option">${details}</div>`
         : `<button type="button" class="compare-profile-option" data-compare-pick="${index}">${details}</button>`}
       <div class="compare-profile-actions">
-        ${selected ? '<span>Selected</span>' : ""}
+        ${selected ? '<span class="shrink-0 rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-semibold text-emerald-200">Selected</span>' : ""}
         <a href="https://anilist.co/user/${encodeURIComponent(user.name)}/" target="_blank" rel="noopener noreferrer" aria-label="View ${esc(user.name)} on AniList">Profile ↗</a>
       </div>
     </div>`;
@@ -136,7 +140,7 @@ function statusSelect(id, user, type) {
   }).join("");
   return `<label for="${id}">
     <span>${esc(user.name)} status</span>
-    <select class="compare-input" id="${id}">${options}</select>
+    <select class="app-select" id="${id}">${options}</select>
   </label>`;
 }
 
@@ -156,7 +160,7 @@ function renderReport(target, users, type, lists) {
       <div class="compare-summaries">${summary(users[0], left, type)}${summary(users[1], right, type)}</div>
       <div class="compare-groups" role="group" aria-label="Title overlap">
         ${groups.map(([value, label, count]) => `
-          <button type="button" class="compare-button" data-compare-group="${value}" aria-pressed="${value === "all"}">
+          <button type="button" class="chip" data-compare-group="${value}" aria-pressed="${value === "all"}">
             ${esc(label)} <span>${count.toLocaleString()}</span>
           </button>`).join("")}
       </div>
@@ -165,7 +169,7 @@ function renderReport(target, users, type, lists) {
         ${statusSelect("compare-right-status", users[1], type)}
         <label for="compare-progress">
           <span>Progress on shared titles</span>
-          <select class="compare-input" id="compare-progress">
+          <select class="app-select" id="compare-progress">
             <option value="all">Any progress</option>
             <option value="same">Same progress</option>
             <option value="different">Different progress</option>
