@@ -754,15 +754,7 @@ async function selectUser(userId) {
 	const userResults = $("#user-results");
 
 	if (userResults) {
-		userResults.innerHTML = `
-      <div class="grid gap-3">
-        ${state.searchResults
-					.map((user) =>
-						userCard(user, String(state.user.id) === String(user.id))
-					)
-					.join("")}
-      </div>
-    `;
+		userResults.innerHTML = userCard(u, true);
 	}
 
 	refreshIcons();
