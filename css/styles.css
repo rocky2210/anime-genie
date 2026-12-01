@@ -461,6 +461,18 @@ a {
   white-space: nowrap;
 }
 
+.surprise-history-provider {
+  color: #91b3ce;
+}
+
+.surprise-history-preset {
+  color: #b1a0cc;
+}
+
+.surprise-history-username {
+  color: #a2b995;
+}
+
 .surprise-history-actions {
   display: flex;
   align-items: center;

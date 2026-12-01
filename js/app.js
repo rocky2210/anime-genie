@@ -8,7 +8,6 @@ import {
 import {
 	initSurpriseHistoryUI,
 	addSurpriseHistoryEntry,
-	setSurpriseHistoryMode,
 } from "./surprise-history.js";
 import {
 	STATUS_OPTIONS,
@@ -46,6 +45,7 @@ let state = {
 
 	allEntries: [],
 	result: null,
+	resultProvider: null,
 	reel: null,
 
 	spinning: false,
@@ -1045,6 +1045,22 @@ async function copyTitle() {
    RESULT CARD
 ========================================================= */
 
+function resultProviderLabel() {
+	return state.resultProvider
+		? Providers[state.resultProvider]?.label ?? "Source"
+		: "AniList Random Pick";
+}
+
+function showPick(entry, provider = null) {
+	state.result = entry;
+	state.resultProvider = provider;
+
+	const resultArea = $("#result-area");
+	if (resultArea) {
+		resultArea.innerHTML = resultCard(entry);
+	}
+}
+
 function resultCard(entry) {
 	const media = entry.media;
 
@@ -1088,11 +1104,6 @@ function resultCard(entry) {
 		year ? `📅 ${year}` : null,
 	].filter(Boolean);
 
-	const providerLabel =
-		state.mode === "random"
-			? "AniList Random Pick"
-			: Providers[state.provider]?.label ?? "Source";
-
 	return `
     <article
       class="result-card overflow-hidden rounded-3xl glass"
@@ -1127,7 +1138,7 @@ function resultCard(entry) {
           <div>
 
             <div class="mb-2 text-xs uppercase tracking-widest text-zinc-600">
-              ${esc(providerLabel)}
+              ${esc(resultProviderLabel())}
             </div>
 
 						<div class="flex items-start gap-3">
@@ -1188,7 +1199,7 @@ function resultCard(entry) {
 
 
           ${
-						state.mode === "user"
+						state.resultProvider
 							? `
                 <p class="text-xs text-slate-400">
 
@@ -1225,6 +1236,7 @@ function resultCard(entry) {
 
             <button
               data-result-action="again"
+              ${state.mode === "user" && !pool().length ? "disabled" : ""}
               class="inline-flex items-center gap-2 rounded-2xl gradient-hero px-5 py-3 text-sm font-semibold text-slate-950"
             >
               <i data-lucide="rotate-cw" class="size-4"></i>
@@ -1291,14 +1303,9 @@ async function shareResult() {
 
 	const url = media.siteUrl ?? window.location.href;
 
-	const providerLabel =
-		state.mode === "random"
-			? "AniList Random Pick"
-			: Providers[state.provider]?.label ?? "anime list";
-
 	const data = {
 		title,
-		text: `Random pick from ${providerLabel}: ${title}`,
+		text: `Random pick from ${resultProviderLabel()}: ${title}`,
 		url,
 	};
 
@@ -1363,13 +1370,8 @@ async function rollSurprise(avoidId) {
 			return;
 		}
 
-		state.result = winner;
-
 		addSurpriseHistoryEntry(winner, getSurprisePreset().label);
-
-		if (resultArea) {
-			resultArea.innerHTML = resultCard(winner);
-		}
+		showPick(winner);
 
 		refreshIcons();
 	} catch (error) {
@@ -1439,15 +1441,15 @@ function roll(avoidId) {
 		return;
 	}
 
+	const provider = state.provider;
+	const historyLabel = `${Providers[provider].label} · ${state.user.name}`;
+	const finishPick = () => {
+		addSurpriseHistoryEntry(winner, historyLabel, provider);
+		showPick(winner, provider);
+	};
+
 	if (available.length === 1) {
-		state.result = winner;
-
-		const resultArea = $("#result-area");
-
-		if (resultArea) {
-			resultArea.innerHTML = resultCard(winner);
-		}
-
+		finishPick();
 		refreshIcons();
 
 		return;
@@ -1518,13 +1520,7 @@ function roll(avoidId) {
 		setTimeout(() => {
 			state.spinning = false;
 			state.reel = null;
-			state.result = winner;
-
-			const resultArea = $("#result-area");
-
-			if (resultArea) {
-				resultArea.innerHTML = resultCard(winner);
-			}
+			finishPick();
 
 			renderPoolState();
 			refreshIcons();
@@ -1780,8 +1776,6 @@ function setMode(mode) {
 		randomPanel.classList.toggle("hidden", state.mode !== "random");
 	}
 
-	setSurpriseHistoryMode(state.mode);
-
 	if (resultArea) {
 		resultArea.innerHTML = "";
 	}
@@ -1895,20 +1889,9 @@ function initializeApp() {
 	});
 
 	initSurpriseHistoryUI({
-		mode: state.mode,
-
-		onShow: (entry) => {
-			setMode("random");
-
-			state.result = entry;
-			state.loading = false;
-			state.spinning = false;
-
-			const resultArea = $("#result-area");
-
-			if (resultArea) {
-				resultArea.innerHTML = resultCard(entry);
-			}
+		onShow: (entry, provider) => {
+			setMode(provider ? "user" : "random");
+			showPick(entry, provider);
 
 			renderPoolState();
 			refreshIcons();

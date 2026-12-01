@@ -55,22 +55,19 @@ function coverFor(entry) {
 
 function metaFor(item) {
 	const media = item.entry?.media ?? {};
-	const parts = [
-		item.presetLabel,
-		media.type,
-		media.format,
-		media.seasonYear ?? media.startDate?.year,
-	].filter(Boolean);
+	const label = String(item.presetLabel ?? "");
+	const [source, ...usernameParts] = item.provider ? label.split(" · ") : [label];
+	const username = usernameParts.join(" · ");
+	const sourceClass = item.provider ? "surprise-history-provider" : "surprise-history-preset";
+	const sourceLabel = [
+		source && `<span class="${sourceClass}">${esc(source)}</span>`,
+		username && `<span class="surprise-history-username">${esc(username)}</span>`,
+	].filter(Boolean).join(" · ");
+	const details = [media.type, media.format, media.seasonYear ?? media.startDate?.year]
+		.filter(Boolean)
+		.map(esc);
 
-	return parts.join(" • ");
-}
-
-function setModeVisible(mode) {
-	const root = document.querySelector("#surprise-history-root");
-
-	if (!root) return;
-
-	root.classList.toggle("hidden", mode !== "random");
+	return [sourceLabel, ...details].filter(Boolean).join(" • ");
 }
 
 function renderHistory() {
@@ -138,7 +135,7 @@ function renderHistory() {
 								</p>
 
 								<p class="surprise-history-meta">
-									${esc(metaFor(item))}
+									${metaFor(item)}
 								</p>
 							</div>
 
@@ -196,7 +193,6 @@ function clearHistory() {
 export async function initSurpriseHistoryUI({
 	onShow,
 	refreshIcons,
-	mode = "user",
 } = {}) {
 	if (typeof document === "undefined") {
 		return;
@@ -242,7 +238,6 @@ export async function initSurpriseHistoryUI({
 	}
 
 	loadHistory();
-	setModeVisible(mode);
 	renderHistory();
 	refreshIcons?.();
 
@@ -260,7 +255,7 @@ export async function initSurpriseHistoryUI({
 			);
 
 			if (item) {
-				callbacks.onShow?.(item.entry);
+				callbacks.onShow?.(item.entry, item.provider);
 			}
 
 			return;
@@ -279,15 +274,11 @@ export async function initSurpriseHistoryUI({
 	});
 }
 
-export function setSurpriseHistoryMode(mode) {
-	if (typeof document === "undefined") {
-		return;
-	}
-
-	setModeVisible(mode);
-}
-
-export function addSurpriseHistoryEntry(entry, presetLabel = "Random Pick") {
+export function addSurpriseHistoryEntry(
+	entry,
+	presetLabel = "Random Pick",
+	provider
+) {
 	if (!entry?.media) {
 		return;
 	}
@@ -295,8 +286,9 @@ export function addSurpriseHistoryEntry(entry, presetLabel = "Random Pick") {
 	loadHistory();
 
 	const item = {
-		id: `${Date.now()}-${entry.media.id}`,
+		id: `${Date.now()}-${provider ?? "surprise"}-${entry.media.type}-${entry.media.id}`,
 		presetLabel,
+		provider,
 		entry,
 		createdAt: new Date().toISOString(),
 	};
@@ -304,7 +296,11 @@ export function addSurpriseHistoryEntry(entry, presetLabel = "Random Pick") {
 	history = [
 		item,
 		...history.filter(
-			(old) => String(old.entry?.media?.id) !== String(entry.media.id)
+			(old) =>
+				old.provider !== provider ||
+				old.entry?.media?.type !== entry.media.type ||
+				String(old.entry?.media?.id) !== String(entry.media.id) ||
+				(provider && old.presetLabel !== presetLabel)
 		),
 	].slice(0, MAX_ITEMS);
 
