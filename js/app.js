@@ -1,6 +1,7 @@
 import { AniListError } from "./anilist.js";
 import { Providers } from "./providers.js";
 import { createUserCache, mountRecentUsers } from "./user-cache.js";
+import { readTab, rememberTab } from "./tab-state.js";
 import {
 	initSurpriseUI,
 	generateSurprisePick,
@@ -61,6 +62,7 @@ const pickerCaches = new Map();
 let unmountPickerRecent;
 let listRequest = 0;
 let searchRequest = 0;
+let surpriseRequest = 0;
 
 function pickerCache(provider) {
 	if (!pickerCaches.has(provider)) {
@@ -1328,6 +1330,7 @@ async function shareResult() {
 ========================================================= */
 
 async function rollSurprise(avoidId) {
+	const request = ++surpriseRequest;
 	state.timers.forEach(clearTimeout);
 	state.timers = [];
 
@@ -1355,6 +1358,7 @@ async function rollSurprise(avoidId) {
 
 	try {
 		const winner = await generateSurprisePick(state.filters, avoidId);
+		if (request !== surpriseRequest) return;
 
 		if (!winner) {
 			if (resultArea) {
@@ -1373,6 +1377,7 @@ async function rollSurprise(avoidId) {
 
 		refreshIcons();
 	} catch (error) {
+		if (request !== surpriseRequest) return;
 		console.error(error);
 
 		if (resultArea) {
@@ -1389,14 +1394,12 @@ async function rollSurprise(avoidId) {
       `;
 		}
 	} finally {
-		state.loading = false;
-
-		if (generateText) {
-			generateText.textContent = "Generate Random";
+		if (request === surpriseRequest) {
+			state.loading = false;
+			if (generateText) generateText.textContent = "Generate Random";
+			renderPoolState();
+			refreshIcons();
 		}
-
-		renderPoolState();
-		refreshIcons();
 	}
 }
 
@@ -1744,7 +1747,9 @@ document.addEventListener("input", (event) => {
 ========================================================= */
 
 function setMode(mode) {
+	surpriseRequest++;
 	state.mode = mode === "random" ? "random" : "user";
+	rememberTab("picker-mode", state.mode);
 
 	state.result = null;
 	state.spinning = false;
@@ -1757,6 +1762,8 @@ function setMode(mode) {
 	const randomPanel = $("#random-pick-panel");
 
 	const resultArea = $("#result-area");
+	const generateText = $("#generate-text");
+	if (generateText) generateText.textContent = "Generate Random";
 
 	document.querySelectorAll("[data-source-tab]").forEach((tab) => {
 		const active = tab.dataset.sourceTab === state.mode;
@@ -1885,11 +1892,7 @@ function initializeApp() {
 
 	updateProviderNote();
 
-	renderFilters();
-
-	renderPoolState();
-
-	refreshIcons();
+	setMode(readTab("picker-mode"));
 
 	setupProviderListener();
 
@@ -1898,6 +1901,12 @@ function initializeApp() {
 
 	initSurpriseUI({
 		onChange: () => {
+			if (state.mode === "random") {
+				surpriseRequest++;
+				state.loading = false;
+				const generateText = $("#generate-text");
+				if (generateText) generateText.textContent = "Generate Random";
+			}
 			state.result = null;
 
 			const resultArea = $("#result-area");

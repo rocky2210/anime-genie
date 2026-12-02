@@ -5,7 +5,8 @@ let database;
 function openDatabase() {
   database ??= new Promise((resolve) => {
     try {
-      const request = indexedDB.open("anime-genie", 1);
+      // Use the installed version so existing list caches remain readable.
+      const request = indexedDB.open("anime-genie");
       request.onupgradeneeded = () => {
         const store = request.result.createObjectStore(STORE, { keyPath: "key" });
         store.createIndex("scope", "scope");

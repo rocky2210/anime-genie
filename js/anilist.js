@@ -205,33 +205,36 @@ export async function searchUsers(search) {
   }
 
   // Preserve both exact lookup and search suggestions.
-  const [pageResult, exact] = await Promise.all([
-    gql(SEARCH_USERS, { search: term }).catch((error) => {
-      if (error.status === 429) throw error;
-      return null;
-    }),
+  const [pageResult, exact] = await Promise.allSettled([
+    gql(SEARCH_USERS, { search: term }),
     gql(GET_USER, { name: term }).catch((error) => {
-      if (error.status === 429) throw error;
-      return null;
+      if (error.status === 404) return null;
+      throw error;
     }),
   ]);
 
   const users = [];
 
-  if (exact?.User) {
-    users.push(exact.User);
+  if (exact.value?.User) {
+    users.push(exact.value.User);
   }
 
-  for (const user of pageResult?.Page?.users ?? []) {
+  for (const user of pageResult.value?.Page?.users ?? []) {
     if (user && !users.some((item) => item.id === user.id)) {
       users.push(user);
     }
   }
 
-  responseCache.set(cacheKey, {
-    value: users,
-    expires: Date.now() + USER_CACHE_TTL,
-  });
+  const failures = [pageResult, exact].filter((result) => result.status === "rejected");
+  if (failures.length) {
+    const rateLimit = failures.find(({ reason }) => reason?.status === 429);
+    if (rateLimit || !users.length) throw (rateLimit ?? failures[0]).reason;
+  } else {
+    responseCache.set(cacheKey, {
+      value: users,
+      expires: Date.now() + USER_CACHE_TTL,
+    });
+  }
 
   return users;
 }

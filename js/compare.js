@@ -322,7 +322,10 @@ function initializeCompare(panel) {
     matches.addEventListener("click", (event) => {
       const button = event.target.closest("[data-compare-pick]");
       const user = button && users[Number(button.dataset.comparePick)];
-      if (user && !busy) chooseUser(user);
+      if (!user || busy) return;
+      // Selection removes the clicked button before HTMX's document handler runs.
+      event.stopPropagation();
+      chooseUser(user);
     });
   }
 

@@ -1051,14 +1051,7 @@ export const Providers = {
 
 		icon: "database",
 
-		searchUsers: (term) =>
-			cached(
-				"al:user:" + term.toLowerCase(),
-
-				() => AniList.searchUsers(term),
-
-				300000
-			),
+		searchUsers: AniList.searchUsers,
 
 		fetchMediaList: (user, type, onProgress) =>
 			AniList.fetchMediaList(user.id, type, onProgress),

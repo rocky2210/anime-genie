@@ -1,4 +1,5 @@
 import { gql } from "./anilist.js";
+import { readTab, rememberTab } from "./tab-state.js";
 import { createUserCache, mountRecentUsers } from "./user-cache.js";
 
 const USER_QUERY = `
@@ -408,8 +409,12 @@ function refreshIcons() {
   if (window.lucide) window.lucide.createIcons();
 }
 
-function setView(view) {
-  document.querySelectorAll("[data-app-view]").forEach((tab) => {
+function setView(requestedView) {
+  const tabs = [...document.querySelectorAll("[data-app-view]")];
+  const view = tabs.some((tab) => tab.dataset.appView === requestedView) ? requestedView : "picker";
+  rememberTab("app-view", view);
+
+  tabs.forEach((tab) => {
     const active = tab.dataset.appView === view;
 
     tab.classList.toggle("active", active);
@@ -492,4 +497,4 @@ mountRecentUsers($("#catchup-recent-users"), catchupCache, {
   },
 });
 
-setView("picker");
+setView(readTab("app-view"));
